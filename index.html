@@ -260,8 +260,9 @@ body{background:var(--dashboard-bg);color:#222126}
   border-color:#b4192e;
   background:#9e101e linear-gradient(155deg,#560510e8,#a4081ab5 62%,#d3162e54);
   background-image:linear-gradient(155deg,#560510e8,#a4081ab5 62%,#d3162e54),var(--dtms-banner-image);
-  background-size:cover;
-  background-position:right bottom;
+  background-size:100% 100%,210% 100%;
+  background-position:center,right bottom;
+  align-content:start;
 }
 #overviewAttention .attention-date{color:#ffe2e8;font-size:11px;line-height:1.25;margin:0}
 #overviewAttention .attention-row{background:#570c1529;border-color:#ffffff40;color:#fff;min-height:43px}
@@ -270,6 +271,7 @@ body{background:var(--dashboard-bg);color:#222126}
 #overviewAttention .attention-row{--attention:#ffe8ee}
 #overviewAttention .attention-row.late{--attention:#ffb5c2}
 #overviewAttention .attention-row.soon{--attention:#ffda85}
+#overviewAttention .attention-row span:first-child{overflow-wrap:anywhere}
 #overviewAttention .attention-row strong{background:#fff3f6;color:#791427}
 #overviewAttention .attention-row.late strong{background:#ffdbe4;color:#9d1330}
 #overviewAttention .attention-row.soon strong{background:#ffebbd;color:#75432a}
@@ -340,8 +342,6 @@ body{background:var(--dashboard-bg);color:#222126}
 .role-ops-summary small,.role-ops-note{font-size:11px;line-height:1.3;margin:0}
 .role-ops-link{background:none;border:0;padding:3px 0;text-align:left;color:#1455a3;font:inherit;font-size:12px;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 .role-ops-rows{display:flex;flex-direction:column;gap:4px;align-items:stretch}
-#overviewAttention .role-ops-link{border:1px solid #ffffff40;border-radius:8px;padding:8px;color:white;text-decoration:none;background:#570c1529}
-#overviewAttention .role-ops-link:hover{background:#ffffff24}
 .role-ops-unit{display:block;font-size:10px;color:#a11d2a;overflow-wrap:anywhere}
 </style>
 <style id="kpi-review-style">
@@ -663,6 +663,11 @@ function layoutPanels(){document.querySelectorAll('.autoWide').forEach(x=>{x.cla
 
 
  // Scenarios for the TGĐ ĐXMS view. The other views continue to use the base demo.
+ function attentionRow(label,count,tone,attributes){
+  return '<button type="button" class="attention-row '+tone+'" '+attributes+'><span>'+esc(label)+'</span>'+
+   '<strong>'+fmt(count)+'</strong><span aria-hidden="true">›</span></button>';
+ }
+
  const leadDx = (() => {
   const enabled = () => G.id === 'lead' && moduleKey === 'DXMS';
   const cutoff = () => enabled() || roleOps.enabled() ? F.to : C.asof;
@@ -705,9 +710,9 @@ function layoutPanels(){document.querySelectorAll('.autoWide').forEach(x=>{x.cla
    const closedByApproval = (['TV','PG','TD'].includes(task.role) || !record.active) ? approveOn(record) : null;
    const closedAt = [task.done, closedByApproval].filter(Boolean).sort()[0] || null;
    const reference = task.due || C.asof;
-   const candidate = shift(reference, -(3 + task.id % 6));
+   const candidate = task.demoEnteredOn ?? shift(reference, -(3 + task.id % 6));
    const availableFrom = [record.created, [candidate, task.done || candidate].sort()[0]].sort().at(-1);
-   const entered = task.id === 147 ? null : availableFrom;
+   const entered = task.demoEnteredOn ?? (task.id === 147 ? null : availableFrom);
    return {...task, entered, availableFrom, closedAt};
   }
   const isOpen = (task, date) => before(task.availableFrom, date) && !before(task.closedAt, date);
@@ -836,8 +841,9 @@ const roleOps = (() => {
   T=T.filter(task=>allowed.has(task.pid)).map(task=>{
    const record=map.get(task.pid);
    const expected=task.due||C.asof;
-   const observed=[record.created,[move(expected,-(4+task.id%5)),task.done||expected].sort()[0]].sort().at(-1);
-   const entered=task.id%13===0?null:observed;
+   const estimate=task.demoEnteredOn??move(expected,-(4+task.id%5));
+   const observed=[record.created,[estimate,task.done||estimate].sort()[0]].sort().at(-1);
+   const entered=task.demoEnteredOn??(task.id%13===0?null:observed);
    const completed=task.state==='done'?task.done:null;
    const closedByApproval=record.approved&&(!record.active||['TV','PG','TD'].includes(task.role))?record.done:null;
    const closedAt=[completed,closedByApproval].filter(Boolean).sort()[0]||null;
@@ -879,9 +885,6 @@ const roleOps = (() => {
  function action(label,items,tabName,caption=label){
   const index=register(label,items,tabName);
   return '<button type="button" class="role-ops-link" data-role-ops="'+index+'">'+esc(caption)+'</button>';
- }
- function cards(items,type='records'){
-  return '<div class="role-ops-rows">'+items.map(([label,list])=>action(label,list,type,label+' · '+clean(list).length)).join('')+'</div>';
  }
  function note(text){return '<p class="leadNote role-ops-note">'+esc(text)+'</p>'}
  function dateNote(text){return '<small class="role-ops-note">'+esc(text)+'</small>'}
@@ -953,18 +956,19 @@ const roleOps = (() => {
   const coordination=pending.filter(task=>!primary(task)&&late(task)&&!['DV','CH'].includes(task.role));
   const returned=P.filter(record=>record.returned&&record.active);
   let items;
-  if(G.id==='deputy')items=[['Hồ sơ có công việc quá hạn',recordSet(overdue)],['Hồ sơ quá hạn tại cơ quan phối hợp',recordSet(coordination)],
-   [isK?'Hoàn thành chủ trương, chờ phê duyệt':'Hồ sơ cần bổ sung',P.filter(isK?ready:record=>returned.includes(record))]];
-  if(G.id==='division')items=[['Hồ sơ Trung tâm cần bổ sung',returned],['Quá hạn tại cơ quan phối hợp',recordSet(coordination)],
-   [isK?'Hoàn thành chủ trương, chờ phê duyệt':'Hồ sơ quá hạn tại Khối',isK?P.filter(ready):recordSet(overdue)]];
-  if(G.id==='center')items=[['Phòng cần bổ sung hồ sơ',returned],['Hồ sơ quá hạn ở cơ quan phối hợp',recordSet(coordination)],
-   [isK?'Sau chủ trương, chờ thực hiện phê duyệt':'Hồ sơ đang mở',P.filter(isK?ready:record=>record.active)]];
-  if(G.id==='office')items=[['Việc của phòng quá hạn',overdue],['Việc của phòng sắp hạn',pending.filter(dueSoon)],
-   ['Việc đang chờ nhận hoặc phân công',pending.filter(task=>!task.accepted)]];
-  if(G.id==='special')items=[['Việc được giao quá hạn',overdue],['Việc được giao đến hạn hôm nay',pending.filter(task=>days(task.due)===0)],
-   ['Việc được giao sắp hạn',pending.filter(task=>days(task.due)>0&&dueSoon(task))]];
+  if(G.id==='deputy')items=[['Hồ sơ có công việc quá hạn',recordSet(overdue),'late'],['Hồ sơ quá hạn tại cơ quan phối hợp',recordSet(coordination),'late'],
+   [isK?'Hoàn thành chủ trương, chờ phê duyệt':'Hồ sơ cần bổ sung',P.filter(isK?ready:record=>returned.includes(record)),'returned']];
+  if(G.id==='division')items=[['Hồ sơ Trung tâm cần bổ sung',returned,'returned'],['Quá hạn tại cơ quan phối hợp',recordSet(coordination),'late'],
+   [isK?'Hoàn thành chủ trương, chờ phê duyệt':'Hồ sơ quá hạn tại Khối',isK?P.filter(ready):recordSet(overdue),isK?'':'late']];
+  if(G.id==='center')items=[['Phòng cần bổ sung hồ sơ',returned,'returned'],['Hồ sơ quá hạn ở cơ quan phối hợp',recordSet(coordination),'late'],
+   [isK?'Sau chủ trương, chờ thực hiện phê duyệt':'Hồ sơ đang mở',P.filter(isK?ready:record=>record.active),'']];
+  if(G.id==='office')items=[['Việc của phòng quá hạn',overdue,'late'],['Việc của phòng sắp hạn',pending.filter(dueSoon),'soon'],
+   ['Việc đang chờ nhận hoặc phân công',pending.filter(task=>!task.accepted),'']];
+  if(G.id==='special')items=[['Việc được giao quá hạn',overdue,'late'],['Việc được giao đến hạn hôm nay',pending.filter(task=>days(task.due)===0),'soon'],
+   ['Việc được giao sắp hạn',pending.filter(task=>days(task.due)>0&&dueSoon(task)),'soon']];
   const scope=G.id==='office'||G.id==='special'?'tasks':'records';
-  $('overviewAttention').innerHTML='<h3 id="attention-title">Cần chú ý</h3><small class="attention-date">Tại '+asOf()+'</small>'+cards(items,scope);
+  $('overviewAttention').innerHTML='<h3 id="attention-title">Cần chú ý</h3><small class="attention-date">Tại '+asOf()+'</small>'+
+   items.map(([label,list,tone])=>attentionRow(label,clean(list).length,tone,'data-role-ops="'+register(label,list,scope)+'"')).join('');
  }
  function register(label,items,tabName){
   return views.push({label,ids:clean(items).map(item=>item.id),tabName})-1;
@@ -1537,8 +1541,8 @@ function renderAlerts(a){let defs=alertDefs(state.role);$('alerts').innerHTML=`<
   const groups=[['Hồ sơ có công việc quá hạn', d=>overdue.has(d.pid), 'late'],
     ['Hồ sơ có công việc sắp tới hạn', d=>upcoming.has(d.pid), 'soon'],
     ['Hồ sơ bị trả lại', d=>leadDx.enabled()?P.find(record=>record.id===d.pid)?.returned===true:map.get(d.pid)?.returned===true, 'returned']];
-  $('overviewAttention').innerHTML="<h3 id=\"attention-title\">Cần chú ý</h3>" + (leadDx.enabled()?'<small class="attention-date">Tại '+datefmt(F.to)+'</small>':'') +
-    groups.map(([label,predicate,tone])=> `<button type="button" class="attention-row ${tone}" ${action(label,predicate)}><span>${label}</span><strong>${fmt(count(rows,predicate))}</strong><span aria-hidden="true">›</span></button>`).join('');
+  $('overviewAttention').innerHTML='<h3 id="attention-title">Cần chú ý</h3><small class="attention-date">Tại '+datefmt(leadDx.cutoff())+'</small>'+
+   groups.map(([label,predicate,tone])=>attentionRow(label,count(rows,predicate),tone,action(label,predicate))).join('');
  }
  function arrangeSpecialistSummary(){
   const summary=$('specialist-summary'), plan=$('leadPlan'), indicators=$('kpiCombined');
@@ -1586,6 +1590,69 @@ function renderAlerts(a){let defs=alertDefs(state.role);$('alerts').innerHTML=`<
 })();
 
 $('dateTrigger').onclick=showDatePicker;$('dpCurrent').onclick=dpCurrent;document.addEventListener('click',e=>{if(!e.composedPath().includes($('dateFilter')))closeDatePicker()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('datePicker').classList.contains('hidden')){closeDatePicker();$('dateTrigger').focus()}});$('overviewGrid').prepend($('leadStatus'),$('decision-waiting'),$('overviewAttention'));
+// Hồ sơ và công việc mô phỏng dùng chung cho biểu đồ, bộ lọc và danh sách chi tiết.
+function addDemoChartData(config) {
+ const items=['Bộ thiết bị hiệu chuẩn RF','Máy trạm mô phỏng','Thiết bị kiểm thử phần mềm',
+  'Bộ đo kiểm bo mạch','Hệ thống lưu trữ thử nghiệm','Máy đo phân tích phổ'];
+ const offset=(date,n)=>dateISO(moveDay(dateObj(date),n));
+ let recordId=Math.max(...config.records.map(record=>record.id))+1;
+ let taskId=Math.max(...config.tasks.map(task=>task.id))+1;
+ const addRecord=({unit,project,item,created,done=null,returned=false})=>{
+  const id=recordId++, approved=!!done, kind=config.isK?(id%3===0?'Đơn giản':'Thông thường'):'Tạo mới';
+  const si=config.isK?(approved?4:3):(approved?2:1);
+  const record={
+   id, code:config.module+'-'+created.slice(0,4)+'-'+String(id+1).padStart(4,'0'),
+   name:(config.isK?'Đầu tư ':'Mua sắm ')+item, unit, kind, status:config.statuses[si], si,
+   secret:false, level:'VHT', value:Number(((config.isK?22:6)+(id*17)%83+id%5/10).toFixed(1)),
+   approved, active:!approved, returned, stage:config.isK?'Hồ sơ phê duyệt KĐT':'ĐXMS',
+   created, done, parts:[], grouped:false, kpiDays:null, kpiLimit:null, projects:[project]
+  };
+  config.records.push(record);
+  return record;
+ };
+ const addTask=(record,role,step,due,done=null,demoEnteredOn=null,person='A')=>{
+  if(!record.parts.includes(role))record.parts.push(role);
+  config.tasks.push({id:taskId++,pid:record.id,role,step,due,done,person,state:done?'done':'open',demoEnteredOn});
+ };
+ const date=(month,day)=>config.asof.slice(0,4)+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+
+ [3,5,4,6,4,5,5].forEach((total,index)=>{
+  const month=index+6;
+  for(let i=0;i<total;i++){
+   const december=month===12;
+   const created=date(month,december?1+i%2:2+i*2);
+   const done=date(month,december?5+i%3:15+i*2);
+   const record=addRecord({
+    unit:config.units[i%config.units.length], project:config.projects[(index+i)%config.projects.length],
+    item:items[(index+i)%items.length], created, done, returned:config.isK&&[0,3].includes(i)
+   });
+   const preparation=offset(done,-2), review=offset(done,-1);
+   addTask(record,'DV','Hoàn thiện hồ sơ',offset(preparation,i%2),preparation);
+   addTask(record,'CQ','Thẩm định hồ sơ',offset(review,i%3-1),review,null,i%2===0?'A':'B');
+   addTask(record,'TV','Phê duyệt hồ sơ',done,done);
+  }
+ });
+
+ [2,6,11,17,22].forEach((waiting,i)=>{
+  const entered=offset(config.asof,-waiting);
+  const record=addRecord({
+   unit:config.units[i], project:config.projects[i], item:items[i], created:entered
+  });
+  addTask(record,'TV','Phê duyệt hồ sơ',offset(config.asof,6+i),null,entered);
+  if(i<2)addTask(record,'CQ','Thẩm định hồ sơ',offset(config.asof,7+i),null,entered);
+ });
+
+ // Bổ sung lần xử lý hồ sơ trả lại để minh họa thống kê chất lượng kỳ mặc định.
+ if(!config.isK){
+  const returned=config.records.filter(record=>record.returned&&!record.secret).slice(0,4);
+  returned.forEach((record,i)=>{
+   const done=offset(config.asof,i-4);
+   addTask(record,'DV','Hoàn thiện hồ sơ',done,done);
+   addTask(record,'CQ','Thẩm định hồ sơ',done,done);
+  });
+ }
+}
+Object.values(CONFIGS).forEach(addDemoChartData);
 switchModule('DXMS');
 const dashboardTabs = [...$('dashboard-tabs').querySelectorAll('[role=tab]')];
 dashboardTabs.forEach(tabButton => tabButton.addEventListener('click', () => {
